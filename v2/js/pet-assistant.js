@@ -352,9 +352,8 @@
     button('Take a pet-led tour',()=>document.querySelector('[data-v2-tutorial]')?.click(),settings);
     const chatSettings=document.createElement('details');chatSettings.className='settings-accordion';chatSettings.id='chat-settings';
     const chatSummary=document.createElement('summary');chatSummary.textContent='Chat settings';chatSettings.append(chatSummary,settings);
-    const weekly=document.querySelector('.weekly-reminder-settings');
-    const weeklyGroup=weekly?.closest('details.settings-accordion') || weekly;
-    if(weeklyGroup)weeklyGroup.before(chatSettings);else document.querySelector('#panel-settings')?.append(chatSettings);
+    const customization=document.querySelector('#app-customization');
+    if(customization)customization.querySelector('.customization-dropdown-body')?.append(chatSettings);else document.querySelector('#settings-form')?.append(chatSettings);
     refresh();
   }
   function submit(text) { if(!text.trim()||!authState.isAuthenticated)return;say(text,[],true);const context=pending;pending=null;answer(context?.intent==='availability'?'am I free '+text+(/today|tomorrow|\d{4}-\d{2}-\d{2}/i.test(text)?'':' '+context.date):text); }

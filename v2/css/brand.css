@@ -1,0 +1,20 @@
+/* UniPlan planner monogram: preserve the illustration without the old U tile. */
+.brand-mark.brand-mark--planner {
+  width: 56px;
+  height: 59px;
+  flex: 0 0 auto;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+.brand-mark--planner img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.v2-brand .brand-mark.brand-mark--planner {
+  width: 44px;
+  height: 46px;
+}

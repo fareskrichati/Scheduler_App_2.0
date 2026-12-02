@@ -9,9 +9,9 @@ const AUTO_SYNC_INTERVAL_MS = 5 * 60 * 1000;
 const AUTO_SAVE_DELAY_MS = 1000;
 const FOREVER_REPEAT_YEARS = 5;
 const SUPABASE_TABLE = "planner_profiles";
-const WHATS_NEW_VERSION = "4.0";
-const WHATS_NEW_STORAGE_PREFIX = "uniplan-whats-new-4.0";
-const PLANNER_TABS = ["study", "today", "more", "calendar", "todo", "classes", "events", "homework", "exams", "reminders", "settings"];
+const WHATS_NEW_VERSION = "4.5";
+const WHATS_NEW_STORAGE_PREFIX = "uniplan-whats-new-4.5";
+const PLANNER_TABS = ["photo", "study", "today", "more", "calendar", "todo", "classes", "events", "homework", "exams", "reminders", "settings"];
 
 if (new URLSearchParams(window.location.search).get("scriptable") === "1") {
   document.documentElement.classList.add("scriptable-webview");
@@ -34,6 +34,7 @@ let pendingFirstLogin = null;
 let lastCloudSyncMessage = "";
 let supabaseSetupMessage = "";
 let todoTypeFilter = "all";
+let todoStatusFilter = "all";
 let todoSort = "date";
 let todoClassFilter = "all";
 let homeworkClassFilter = "all";
@@ -323,6 +324,7 @@ async function initialize() {
     if (viewChanged || resetView) state.calendarView = appearance.customization.defaultView;
     PlannerCustomization.apply(state.data.settings);
     renderCalendar();
+    renderV2Today();
   });
   setupClassScheduleImport();
   setupHomeworkPhotoImport();
@@ -441,7 +443,7 @@ function bindEvents() {
   });
   setupCalendarSwipe();
   window.matchMedia("(max-width: 760px), (max-width: 1366px) and (any-pointer: coarse)").addEventListener?.("change", () => renderCalendar());
-  // Keep vertical touch scrolling native; view buttons handle switching.
+  setupCalendarViewDrag();
 
   elements.calendarViewButtons.forEach((button) => {
     button.addEventListener("click", () => {
@@ -517,6 +519,11 @@ function bindEvents() {
     renderHomeworkList();
   });
   document.querySelector("#todo-sort").addEventListener("change", (event) => { todoSort = event.target.value; renderTodoList(); });
+  document.querySelector("#planner-add-item")?.addEventListener("click", () => elements.quickAdd.click());
+  document.querySelectorAll("[data-todo-status]").forEach(button => button.addEventListener("click", () => {
+    todoStatusFilter = button.dataset.todoStatus;
+    renderTodoList();
+  }));
   elements.todoTypeFilter.addEventListener("change", () => { todoTypeFilter = elements.todoTypeFilter.value; renderTodoList(); });
   elements.todoClassFilter.addEventListener("change", () => { todoClassFilter = elements.todoClassFilter.value; renderTodoList(); });
 
@@ -2221,6 +2228,19 @@ function renderTodoList() {
   document.querySelector("#todo-completed-count").textContent = `(${completedCount})`;
   if (!completedCount) completedList.innerHTML = '<div class="empty-state">No completed items yet.</div>';
   elements.todoCount.textContent = `${items.filter((item) => item.status !== "done").length} left`;
+  const progressText = document.querySelector("#planner-todo-progress-text");
+  if (progressText) progressText.textContent = `${items.length - completedCount} left to do · ${completedCount} of ${items.length} completed`;
+  const progress = document.querySelector("#planner-todo-progress");
+  if (progress) {
+    const percent = items.length ? Math.round(completedCount / items.length * 100) : 0;
+    progress.setAttribute("aria-valuenow", percent);
+    progress.querySelector("span").style.width = `${percent}%`;
+  }
+  elements.todoList.hidden = todoStatusFilter === "done";
+  const completed = document.querySelector("#todo-completed");
+  if (completed) {completed.hidden = todoStatusFilter === "open"; if (todoStatusFilter === "done") completed.open = true;}
+  document.querySelectorAll("[data-todo-status]").forEach(button => button.setAttribute("aria-pressed", String(button.dataset.todoStatus === todoStatusFilter)));
+  const groups = new Map();
   if (!items.some((item) => item.status !== "done")) {
     elements.todoList.innerHTML = '<div class="empty-state">Nothing upcoming. You’re all caught up.</div>';
   }
@@ -2232,14 +2252,28 @@ function renderTodoList() {
     row.dataset.plannerSourceId = item.id;
     row.dataset.plannerKind = item.kind;
     applyItemColor(row, item.color);
-    row.innerHTML = `<button class="todo-check" type="button" aria-label="${item.status === "done" ? "Mark pending" : "Mark done"}">${item.status === "done" ? "✓" : ""}</button><div class="todo-copy"><div class="todo-title-line"><strong>${escapeHtml(item.title)}</strong>${item.priority ? '<span class="priority-label">Priority</span>' : ""}${overdueWarning}</div><span>${escapeHtml(item.label)} · ${formatShortDate(item.date, { weekday: "long" })}${item.time ? ` · ${formatTime(item.time)}` : ""}</span></div>`;
+    row.innerHTML = `<button class="todo-check" type="button" aria-label="${item.status === "done" ? "Mark pending" : "Mark done"}">${item.status === "done" ? "✓" : ""}</button><div class="todo-copy"><div class="todo-title-line"><button type="button" class="planner-todo-open" aria-label="View details: ${escapeHtml(item.title)}"><strong>${escapeHtml(item.title)}</strong></button>${item.priority ? '<span class="priority-label">Priority</span>' : ""}${overdueWarning}</div><span>${escapeHtml(item.label)}</span></div><span class="planner-task-kind">${escapeHtml(({homework:"Homework",exam:"Exam",study:"Study",reminder:"Reminder"})[item.kind] || item.kind)}</span><div class="planner-todo-due"><span>${escapeHtml(formatShortDate(item.date, { weekday: "short" }))}</span><strong>${item.time ? escapeHtml(formatTime(item.time)) : "Any time"}</strong><small>${item.kind === "study" ? "Study time" : "Due"}</small></div>`;
     row.querySelector(".todo-check").addEventListener("click", () => {
       if (item.kind === "homework") toggleHomeworkStatus(item.id);
       else if (item.kind === "exam") toggleExamStatus(item.id);
       else if (item.kind === "study") toggleStudySessionStatus(item.id);
       else toggleReminderStatus(item.id);
     });
-    (item.status === "done" ? completedList : elements.todoList).appendChild(row);
+    row.querySelector(".planner-todo-open")?.addEventListener("click", () => {
+      const calendarItem = getItemsForDate(item.date).find(entry => entry.sourceId === item.id);
+      if (calendarItem) openCalendarItemDetails(calendarItem, item.date);
+    });
+    const target = item.status === "done" ? completedList : elements.todoList;
+    if (todoSort !== "date") target.appendChild(row);
+    else {
+      const key = `${item.status === "done" ? "done" : "open"}:${item.date}`;
+      if (!groups.has(key)) {
+        const group = document.createElement("section"); group.className = "planner-task-group";
+        const heading = document.createElement("h4"); heading.textContent = formatShortDate(item.date, {weekday: "long"});
+        group.appendChild(heading); target.appendChild(group); groups.set(key, group);
+      }
+      groups.get(key).appendChild(row);
+    }
   });
 }
 
@@ -2277,6 +2311,86 @@ function renderHeaderStats() {
   elements.todayClassesCount.textContent = String(countGroupedItemsOnDate("class", today));
 }
 
+function plannerHasTimelineTime(item) {
+  return Boolean(item.startTime);
+}
+
+// Items with a due time stay on their actual date and time; only untimed items use the top strip.
+// Adapt to real scheduled times, retaining some breathing room before and after.
+function plannerTimeWindow(items) {
+  const minutes = value => { const [h, m] = value.split(":").map(Number); return h * 60 + m; };
+  const timed = items.filter(item => plannerHasTimelineTime(item) && /^([01]\d|2[0-3]):[0-5]\d$/.test(item.startTime || ""));
+  if (!timed.length) return {first: 8, last: 18};
+  const first = Math.max(0, Math.floor(Math.min(...timed.map(item => minutes(item.startTime))) / 60) - 1);
+  const last = Math.min(24, Math.max(first + 6, Math.ceil(Math.max(...timed.map(item => {
+    const start = minutes(item.startTime), end = minutes(item.endTime || item.startTime);
+    return end > start ? end : start + 30;
+  })) / 60) + 1));
+  return {first, last};
+}
+
+// Lane conflicts use saved times, never the rendered card's minimum height.
+// An item without an end occupies its start minute for conflict detection only.
+function plannerEventSpan(item) {
+  const minutes = value => {const [h, m] = value.split(":").map(Number); return h * 60 + m;};
+  const start = minutes(item.startTime);
+  const end = item.endTime ? minutes(item.endTime) : start;
+  return {start, end: end > start ? end : Math.min(1440, start + 1)};
+}
+
+// Expand crowded portions of one shared time axis so readable cards and clock
+// labels remain aligned across all seven days. Nothing is moved to a false time.
+function plannerTimelineAxis(items, range, rowHeight, minimumHeights = new Map()) {
+  const timed = items.filter(plannerHasTimelineTime);
+  const spans = timed.map(item => ({item, ...plannerEventSpan(item)}));
+  const knots = [...new Set([
+    ...Array.from({length: range.last - range.first + 1}, (_, i) => (range.first + i) * 60),
+    ...spans.flatMap(span => [span.start, span.end]),
+  ])].sort((a, b) => a - b);
+  const offsets = knots.map(minute => (minute / 60 - range.first) * rowHeight);
+  for (const span of spans.sort((a, b) => a.end - b.end || a.start - b.start)) {
+    const startIndex = knots.indexOf(span.start), endIndex = knots.indexOf(span.end);
+    const required = (minimumHeights.get(span.item) || 76) + 6;
+    const extra = required - (offsets[endIndex] - offsets[startIndex]);
+    if (extra <= 0) continue;
+    for (let i = startIndex + 1; i < knots.length; i++) {
+      offsets[i] += extra * Math.min(1, (knots[i] - span.start) / (span.end - span.start));
+    }
+  }
+  const at = minute => {
+    if (minute <= knots[0]) return offsets[0];
+    for (let i = 1; i < knots.length; i++) {
+      if (minute <= knots[i]) return offsets[i - 1] + (offsets[i] - offsets[i - 1]) * (minute - knots[i - 1]) / (knots[i] - knots[i - 1]);
+    }
+    return offsets[offsets.length - 1];
+  };
+  return {at, height: at(range.last * 60)};
+}
+
+function plannerTimelinePositions(items, range, rowHeight, axis = plannerTimelineAxis(items, range, rowHeight)) {
+  const entries = items.filter(plannerHasTimelineTime).map(item => {
+    const {start, end} = plannerEventSpan(item);
+    return {item, start, end, top: axis.at(start), height: axis.at(end) - axis.at(start) - 6};
+  }).sort((a, b) => a.start - b.start || b.end - a.end);
+  const positions = new Map();
+  let group = [], laneEnds = [], groupEnd = -1;
+  const finish = () => group.forEach(entry => {
+    let laneSpan = 1;
+    for (let lane = entry.lane + 1; lane < laneEnds.length; lane++) {
+      if (group.some(other => other.lane === lane && other.start < entry.end && other.end > entry.start)) break;
+      laneSpan++;
+    }
+    positions.set(entry.item, {...entry, lanes: laneEnds.length, laneSpan});
+  });
+  for (const entry of entries) {
+    if (entry.start >= groupEnd) {finish(); group = []; laneEnds = []; groupEnd = -1;}
+    let lane = laneEnds.findIndex(end => end <= entry.start);
+    if (lane === -1) lane = laneEnds.length;
+    entry.lane = lane; laneEnds[lane] = entry.end; groupEnd = Math.max(groupEnd, entry.end); group.push(entry);
+  }
+  finish(); return positions;
+}
+
 function renderCalendar() {
   const customization = getSettings().customization;
   if (!state.calendarView) state.calendarView = customization.defaultView;
@@ -2288,13 +2402,14 @@ function renderCalendar() {
   const isMobileCalendar = window.matchMedia("(max-width: 760px), (max-width: 1366px) and (any-pointer: coarse)").matches;
   elements.calendarViewButtons.forEach((button) => {
     button.classList.toggle("is-active", button.dataset.calendarView === view);
+    button.setAttribute("aria-pressed", String(button.dataset.calendarView === view));
   });
   const viewSwitch = elements.calendarViewSwitch;
   if (viewSwitch) viewSwitch.dataset.activeIndex = String(["month", "week", "day"].indexOf(view));
   const compactMonth = isMobileCalendar && view === "month";
   elements.calendarGrid.classList.toggle("is-compact-month", compactMonth);
   elements.calendarGrid.dataset.view = view;
-  elements.calendarWeekdays.hidden = view === "day";
+  elements.calendarWeekdays.hidden = view !== "month";
   elements.calendarGrid.innerHTML = "";
 
   let firstDay = new Date(monthDate);
@@ -2320,11 +2435,52 @@ function renderCalendar() {
     cellCount = 1;
   }
 
+  const dates = Array.from({length: cellCount}, (_, index) => {
+    const day = new Date(firstDay); day.setDate(day.getDate() + index); return isoDate(day);
+  });
+  const itemsByDate = new Map(dates.map(date => [date, filterCalendarItems(getItemsForDate(date))]));
+  const visibleItems = [...itemsByDate.values()].flat();
+  const legend = document.querySelector("#planner-calendar-legend");
+  if (legend) {
+    const swatches = new Map();
+    visibleItems.forEach(item => {const color = normalizeColor(item.color, "#7eaed6"); if (!swatches.has(color)) swatches.set(color, item.kind === "class" ? item.title : item.label);});
+    legend.innerHTML = swatches.size ? [...swatches].slice(0, 6).map(([color, label]) => `<span title="${escapeHtml(label)}"><i style="background:${color}" aria-hidden="true"></i>${escapeHtml(label)}</span>`).join("") : '<span>Your class colors, everywhere.</span>';
+  }
+  const timeWindow = plannerTimeWindow(visibleItems);
+  const hourCount = timeWindow.last - timeWindow.first;
+  const maxUntimed = Math.max(0, ...[...itemsByDate.values()].map(items => items.filter(item => !plannerHasTimelineTime(item)).length));
+  const hasUntimed = maxUntimed > 0;
+  const untimedHeight = hasUntimed ? maxUntimed * 54 + 10 : 0;
+  const gridTop = elements.calendarGrid.getBoundingClientRect?.().top || 300;
+  const rowHeight = Math.max(34, Math.min(62, (window.innerHeight - Math.max(0, gridTop) - 72 - untimedHeight - 24) / hourCount));
+  elements.calendarGrid.style.setProperty("--planner-hours", hourCount);
+  elements.calendarGrid.style.setProperty("--planner-hour-height", `${rowHeight}px`);
+  elements.calendarGrid.style.setProperty("--planner-untimed-height", `${untimedHeight}px`);
+  elements.calendarGrid.dataset.firstHour = timeWindow.first;
+  elements.calendarGrid.dataset.lastHour = timeWindow.last;
+  let axis = plannerTimelineAxis(visibleItems, timeWindow, rowHeight);
+  const rulers = [], timelines = [], dayLayouts = [], deadlineStrips = [];
+  const ruler = () => {
+    const node = document.createElement("div"); node.className = "planner-time-ruler";
+    node.setAttribute("aria-hidden", "true"); rulers.push(node);
+    return node;
+  };
+  const place = (marker, position) => {
+    marker.style.top = `${Math.round(position.top)}px`;
+    marker.style.height = `${Math.floor(position.height)}px`;
+    marker.style.left = `calc(${position.lane * 100 / position.lanes}% + 3px)`;
+    marker.style.width = `calc(${position.laneSpan * 100 / position.lanes}% - 6px)`;
+  };
+  elements.calendarGrid.classList.toggle("has-untimed", hasUntimed);
+  if (view !== "month") {
+    const gutter = document.createElement("div"); gutter.className = "planner-week-gutter"; gutter.appendChild(ruler()); elements.calendarGrid.appendChild(gutter);
+  }
+
   for (let index = 0; index < cellCount; index += 1) {
     const current = new Date(firstDay);
     current.setDate(firstDay.getDate() + index);
     const dateString = isoDate(current);
-    const items = filterCalendarItems(getItemsForDate(dateString));
+    const items = itemsByDate.get(dateString);
     const button = document.createElement("div");
     const isSelected = dateString === state.selectedDate;
     const isToday = dateString === todayString();
@@ -2345,17 +2501,19 @@ function renderCalendar() {
 
     const number = document.createElement("span");
     number.className = "calendar-day-number";
-    number.textContent = isMobileCalendar && view !== "month"
-      ? current.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })
-      : String(current.getDate());
+    if (view === "month") number.textContent = String(current.getDate());
+    else number.innerHTML = `<span class="planner-day-weekday">${escapeHtml(current.toLocaleDateString(undefined, {weekday: "short"}))}</span><strong>${current.getDate()}</strong>`;
     button.appendChild(number);
 
     const markers = document.createElement("div");
     markers.className = "calendar-markers";
+    const untimed = document.createElement("div"); untimed.className = "planner-untimed";
+    const positions = view === "month" ? new Map() : plannerTimelinePositions(items, timeWindow, rowHeight, axis);
 
+    const timedMarkers = new Map();
     items.forEach((item) => {
       const marker = document.createElement("div");
-      const canComplete = Boolean(item.studySessionId) || (!compactMonth && ["homework", "exam", "reminder"].includes(item.kind));
+      const canComplete = Boolean(item.studySessionId) || ["homework", "exam", "reminder"].includes(item.kind);
       marker.className = `calendar-marker marker-${item.kind}${item.status === "done" ? " is-complete" : ""}`;
       const monthTime = item.displayTime ? `<span class="calendar-marker-time">${escapeHtml(item.displayTime)}</span>` : "";
       marker.innerHTML = `<span class="calendar-marker-row">${canComplete ? `<button class="calendar-marker-check" type="button" aria-label="${item.status === "done" ? "Mark pending" : "Mark done"}: ${escapeHtml(item.title)}">${item.status === "done" ? "✓" : ""}</button>` : ""}<button class="calendar-item-open" type="button" aria-label="View details: ${escapeHtml(item.title)}"><span class="calendar-marker-title">${escapeHtml(item.title)}</span>${monthTime}</button></span>`;
@@ -2375,10 +2533,24 @@ function renderCalendar() {
         else if (item.studySessionId) toggleStudySessionStatus(item.sourceId);
 
       });
-      markers.appendChild(marker);
+      if (view !== "month" && !plannerHasTimelineTime(item)) untimed.appendChild(marker);
+      else {
+        const position = positions.get(item);
+        if (position) {
+          place(marker, position);
+          timedMarkers.set(item, marker);
+        }
+        markers.appendChild(marker);
+      }
     });
 
-    button.appendChild(markers);
+    if (view === "month") button.appendChild(markers);
+    else {
+      if (hasUntimed) {button.appendChild(untimed); deadlineStrips.push(untimed);}
+      const timeline = document.createElement("div"); timeline.className = "planner-day-timeline";
+      timeline.appendChild(ruler()); timeline.appendChild(markers); button.appendChild(timeline);
+      timelines.push(markers); dayLayouts.push({items, timedMarkers});
+    }
     button.addEventListener("click", () => {
       state.selectedDate = dateString;
       state.visibleMonth = startOfMonth(dateString);
@@ -2395,6 +2567,36 @@ function renderCalendar() {
     });
 
     elements.calendarGrid.appendChild(button);
+  }
+
+  if (view !== "month") {
+    // Measure text at its actual lane width, including user font-size settings.
+    const minimumHeights = new Map();
+    dayLayouts.forEach(({timedMarkers}) => timedMarkers.forEach((marker, item) => {
+      const content = marker.querySelector(".calendar-marker-row");
+      const contentHeight = Math.max(content?.getBoundingClientRect?.().height || 0, content?.scrollHeight || 0);
+      minimumHeights.set(item, Math.max(76, Math.ceil(contentHeight) + 20));
+    }));
+    if (deadlineStrips.length) {
+      const stripHeight = Math.max(...deadlineStrips.map(strip => 10 + [...strip.children].reduce((height, marker) => height + (marker.getBoundingClientRect?.().height || 50) + 4, 0)));
+      elements.calendarGrid.style.setProperty("--planner-untimed-height", `${stripHeight}px`);
+    }
+    axis = plannerTimelineAxis(visibleItems, timeWindow, rowHeight, minimumHeights);
+    elements.calendarGrid.style.setProperty("--planner-timeline-height", `${axis.height}px`);
+    const ticks = Array.from({length: hourCount}, (_, i) => {
+      const hour = timeWindow.first + i;
+      return {top: axis.at(hour * 60), label: formatTime(`${String(hour).padStart(2, "0")}:00`)};
+    });
+    rulers.forEach(node => {node.innerHTML = ticks.map(tick => `<span style="top:${Math.round(tick.top)}px">${escapeHtml(tick.label)}</span>`).join("");});
+    timelines.forEach(node => {
+      ticks.forEach(tick => {
+        const line = document.createElement("span"); line.className = "planner-hour-line";
+        line.style.top = `${Math.round(tick.top)}px`; line.setAttribute("aria-hidden", "true"); node.appendChild(line);
+      });
+    });
+    dayLayouts.forEach(({items, timedMarkers}) => {
+      plannerTimelinePositions(items, timeWindow, rowHeight, axis).forEach((position, item) => place(timedMarkers.get(item), position));
+    });
   }
 
   if (!elements.calendarGrid.children.length) {
@@ -2588,6 +2790,14 @@ function setCalendarView(view) {
 }
 
 function setupCalendarViewDrag() {
+  let resizeFrame;
+  let previousWidth = window.innerWidth;
+  window.addEventListener("resize", () => {
+    if (window.innerWidth === previousWidth) return;
+    previousWidth = window.innerWidth;
+    window.cancelAnimationFrame(resizeFrame);
+    resizeFrame = window.requestAnimationFrame(() => renderCalendar());
+  });
   const viewSwitch = elements.calendarViewSwitch;
   if (!viewSwitch) return;
   const views = ["month", "week", "day"];
@@ -2608,6 +2818,13 @@ function setupCalendarViewDrag() {
     return index;
   };
 
+  viewSwitch.addEventListener("keydown", event => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+    event.preventDefault();
+    const current = views.indexOf(state.calendarView || "week");
+    const index = event.key === "Home" ? 0 : event.key === "End" ? 2 : Math.max(0, Math.min(2, current + (event.key === "ArrowRight" ? 1 : -1)));
+    setCalendarView(views[index]); elements.calendarViewButtons[index].focus();
+  });
   viewSwitch.addEventListener("pointerdown", (event) => {
     if (event.button !== undefined && event.button !== 0) return;
     dragging = true;
@@ -3227,9 +3444,11 @@ function renderCollection({ target, items, emptyMessage, config }) {
 
     if (config.onToggleStatus) {
       statusButton.hidden = false;
-      statusButton.textContent = item.status === "done" ? "✓ Completed" : "Mark done";
+      statusButton.classList.remove("small-button");
+      statusButton.classList.add("todo-check", "collection-status-check");
+      statusButton.textContent = item.status === "done" ? "✓" : "";
       statusButton.setAttribute("aria-pressed", String(item.status === "done"));
-      statusButton.setAttribute("aria-label", item.status === "done" ? "Mark pending" : "Mark done");
+      statusButton.setAttribute("aria-label", `${item.status === "done" ? "Mark pending" : "Mark done"}: ${item.title}`);
       statusButton.addEventListener("click", () => config.onToggleStatus(actionKey));
     }
 
@@ -5173,7 +5392,8 @@ function getItemsForDate(date) {
       notes: item.notes,
       color: getStoredItemColor("homework", item),
       status: item.status,
-      displayTime: item.time ? formatTime(item.time) : "",
+      startTime: item.time || "",
+      displayTime: item.time ? formatTime(item.time) : "Any time",
       sortKey: item.time || "23:59",
     }));
 
@@ -5188,7 +5408,8 @@ function getItemsForDate(date) {
       notes: item.notes,
       color: getStoredItemColor("exams", item),
       status: item.status || "pending",
-      displayTime: item.time ? formatTime(item.time) : "",
+      startTime: item.time || "",
+      displayTime: item.time ? formatTime(item.time) : "Any time",
       sortKey: item.time || "23:57",
     }));
 
@@ -5206,6 +5427,7 @@ function getItemsForDate(date) {
       notes: item.notes,
       color: getStoredItemColor("schedule", item),
       status: item.studySessionId ? item.status || "pending" : "pending",
+      startTime: item.start || "",
       displayTime: item.start ? `${formatTime(item.start)}${item.end ? ` – ${formatTime(item.end)}` : ""}` : "",
       sortKey: item.start,
       endTime: item.end,
@@ -5222,7 +5444,8 @@ function getItemsForDate(date) {
       notes: item.notes,
       color: getStoredItemColor("reminders", item),
       status: item.status || "pending",
-      displayTime: item.time ? formatTime(item.time) : "",
+      startTime: item.time || "",
+      displayTime: item.time ? formatTime(item.time) : "Any time",
       sortKey: item.time || "23:58",
     }));
 

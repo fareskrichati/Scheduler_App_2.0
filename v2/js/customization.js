@@ -75,17 +75,26 @@ const PlannerCustomization = (() => {
     apply(settings);
     if (!root) return;
     const c = normalize(settings.customization);
-    $('settings-theme').value = settings.theme;
     root.querySelectorAll('[data-customization]').forEach(input => {
       const value = c[input.dataset.customization];
       if (input.type === 'checkbox') input.checked = value;
       else input.value = value;
     });
     $('custom-colors').hidden = !c.customColors;
-    $('custom-photo-controls').hidden = c.background !== 'photo';
+    $('custom-photo-controls').hidden = false;
+    const photo = document.documentElement.style.getPropertyValue('--planner-photo');
+    const preview = $('custom-photo-preview');
+    preview.hidden = !photo;
+    if (photo) preview.src = photo.slice(5, -2);
+    else preview.removeAttribute('src');
+    $('custom-photo-remove').disabled = !photo;
+    document.querySelectorAll('[data-tab="photo"], [data-v2-page="photo"]').forEach(button=>button.hidden=!photo);
+    const showcase=$('planner-showcase-photo');
+    if(showcase){showcase.hidden=!photo;if(photo)showcase.src=preview.src;else showcase.removeAttribute('src');}
+    const empty=$('planner-photo-empty');if(empty)empty.hidden=Boolean(photo);
     $('customization-presets').querySelectorAll('button').forEach(button => {
-      const p = preset(button.dataset.preset);
-      button.setAttribute('aria-pressed', String(settings.theme === p.theme && JSON.stringify(c) === JSON.stringify(p.customization)));
+      const selected = settings.theme === 'ocean' && c.mode === 'dark' ? 'midnight' : settings.theme;
+      button.setAttribute('aria-pressed', String(button.dataset.preset === (c.background === 'photo' && photo ? 'photo' : selected)));
     });
     const cards = $('customization-cards'); cards.replaceChildren();
     c.cards.forEach((key, index) => {
@@ -130,15 +139,17 @@ const PlannerCustomization = (() => {
     $('customization-presets').replaceChildren();
     Object.entries(presets).forEach(([key,p])=>{
       const button=document.createElement('button');button.type='button';button.className='customization-preset';button.dataset.preset=key;button.textContent=p.name;
-      button.addEventListener('click',()=>{const selected=preset(key);update(selected.customization,selected.theme,`${p.name} applied and saved.`);});$('customization-presets').append(button);
+      button.addEventListener('click',()=>{const selected=preset(key);update({...selected.customization,weekStart:normalize(readSettings().customization).weekStart},selected.theme,`${p.name} applied and saved.`);});$('customization-presets').append(button);
     });
-    $('settings-theme').addEventListener('change',event=>update({},event.target.value));
     root.querySelectorAll('[data-customization]').forEach(input=>input.addEventListener('change',()=>update({[input.dataset.customization]:input.type==='checkbox'?input.checked:input.value})));
     $('customization-default').addEventListener('click',()=>update(defaults(),'classic','Default appearance restored. Your planner content and profile are unchanged.'));
     $('custom-photo').addEventListener('change',async event=>{
       try {await upload(event.target.files[0]);} catch(error) {$('customization-status').textContent=error.message || 'Could not save this image. Try a smaller image.';} finally {event.target.value='';}
     });
-    $('custom-photo-remove').addEventListener('click',()=>{localStorage.removeItem(photoKey);update({background:'gradient'},undefined,'Photo removed from this device.');});
+    $('custom-photo-remove').addEventListener('click',()=>{
+      try {localStorage.removeItem(photoKey);update({background:normalize(readSettings().customization).background==='photo'?'gradient':normalize(readSettings().customization).background},undefined,'Photo removed from this device.');}
+      catch {$('customization-status').textContent='Could not remove the photo. Device storage is unavailable.';}
+    });
     media=window.matchMedia('(prefers-color-scheme: dark)');media.addEventListener('change',()=>apply(readSettings()));
     render(readSettings());
   }

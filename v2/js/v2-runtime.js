@@ -32,26 +32,49 @@ function setupV2() {
     renderV2Sync();
   }, 30000);
   matchMedia("(max-width: 760px), (max-width: 1366px) and (any-pointer: coarse)").addEventListener("change",()=>renderCalendar());
+  const attentionColumns=document.querySelector('.v2-today-columns');
+  if(attentionColumns){const observer=new ResizeObserver(()=>requestAnimationFrame(balanceV2Attention));observer.observe(attentionColumns.firstElementChild);}
   renderV2Date();
 }
 function renderV2Date(){document.querySelector('#v2-date').textContent=new Date().toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'})}
 function renderV2Sync(){const el=document.querySelector('#v2-sync-status');el.textContent=authState.isAuthenticated?(lastCloudSyncMessage||'Connected to your planner'):'Sign in to sync your planner';document.querySelector('#v2-profile').textContent=getSettings().name||authState.profile?.email||''}
 function renderV2Navigation(){
- const labels={study:'Study',today:'Today',calendar:'Calendar',todo:'To-Do',classes:'Classes',events:'Events',homework:'Homework',exams:'Exams',reminders:'Reminders',settings:'Settings',more:'More'};
+ const labels={photo:'Photo',study:'Study',today:'Today',calendar:'Calendar',todo:'To-Do',classes:'Classes',events:'Events',homework:'Homework',exams:'Exams',reminders:'Reminders',settings:'Settings',more:'More'};
  document.querySelector('#v2-current-section').textContent=labels[state.activeTab]||'Today';
- document.querySelector('#v2-section-description').textContent={study:'Class by class. Session by session. Your progress, in view.',today:'Your classes, plans, and deadlines. One place.',calendar:'Your whole schedule, with everything in view.',todo:'Homework, exams, study sessions, and reminders. One list.',settings:'Your planner, your preferences.',more:'All your planner tools, close by.'}[state.activeTab]||labels[state.activeTab];
+ document.querySelector('#v2-section-description').textContent={study:'Class by class. Session by session. Your progress, in view.',today:'Your classes, plans, and deadlines. One place.',calendar:'See the week ahead. Make space for what matters.',todo:'Your homework, study sessions, and little things. Together.',settings:'Your planner, your preferences.',more:'All your planner tools, close by.'}[state.activeTab]||labels[state.activeTab];
  document.querySelectorAll('.v2-bottom-nav .tab-button').forEach(b=>{const active=b.dataset.tab===state.activeTab||(b.dataset.tab==='more'&&!['today','calendar','todo','classes'].includes(state.activeTab));b.classList.toggle('is-active',active);b.setAttribute('aria-selected',active)});
  renderV2Date();
 }
 function v2AppendItem(target,item,date=v2TodayDate){
  const row=document.createElement('article');row.className='v2-agenda-item'+(item.status==='done'?' is-complete':'');applyItemColor(row,item.color);
  const check=buildDayStatusButton(item);if(check){check.className='todo-check';check.textContent=item.status==='done'?'✓':'';check.setAttribute('aria-label',`${item.status==='done'?'Mark pending':'Complete'} ${item.title}`);row.append(check)}
- const body=document.createElement('button');body.type='button';body.className='v2-item-content';body.innerHTML=`<span class="v2-item-type">${escapeHtml(item.label||item.kind)}</span><strong>${escapeHtml(item.title)}</strong><small>${item.attentionDate?escapeHtml(item.attentionDate)+' · ':''}${escapeHtml(item.meta||item.displayTime||'Any time')}</small>`;body.addEventListener('click',()=>openCalendarItemDetails(item,date));row.append(body);target.append(row);
+ const body=document.createElement('button');body.type='button';body.className='v2-item-content';body.innerHTML=`<span class="v2-item-type">${escapeHtml(item.label||item.kind)}</span><strong>${escapeHtml(item.title)}</strong><small>${escapeHtml(item.location || (["homework","exam"].includes(item.kind) ? (item.meta || "").split(" • ")[0] : ""))}</small>`;body.addEventListener('click',()=>openCalendarItemDetails(item,date));row.append(body);
+ if(item.priority||item.overdueLabel){
+  const badges=document.createElement('span');badges.className='planner-attention-badges';
+  if(item.priority){const badge=document.createElement('span');badge.className='priority-label';badge.textContent='Priority';badges.append(badge)}
+  if(item.overdueLabel){const badge=document.createElement('span');badge.className='todo-overdue';badge.textContent=item.overdueLabel;badges.append(badge)}
+  body.append(badges);
+ }
+ const timing=document.createElement('div');timing.className='planner-today-time';
+ const time=document.createElement('time');time.textContent=item.displayTime||'Any time';
+ if(item.startTime)time.setAttribute('datetime',`${date}T${item.startTime}`);
+ const dateLabel=document.createElement('span');dateLabel.textContent=formatShortDate(date,{weekday:'short'});
+ timing.append(time,dateLabel);row.append(timing);target.append(row);
+}
+function balanceV2Attention(){
+ const columns=document.querySelector('.v2-today-columns'),attention=document.querySelector('#v2-attention');
+ if(!columns||!attention)return;
+ const rows=[...attention.children];
+ rows.forEach(row=>row.hidden=false);
+ const stacked=getComputedStyle(columns).gridTemplateColumns.split(' ').length===1;
+ const bottom=columns.firstElementChild.getBoundingClientRect().bottom-18;
+ const visible=rows.map((row,index)=>index<5||(!stacked&&row.getBoundingClientRect().bottom<=bottom));
+ rows.forEach((row,index)=>row.hidden=!visible[index]);
 }
 function renderV2Today(){
  if(!document.querySelector('#v2-day-list'))return;
  renderV2Date();renderV2Sync();
- const date=v2TodayDate||todayString(),anchor=new Date(date+'T12:00:00'),first=new Date(anchor);first.setDate(first.getDate()-((first.getDay()+6)%7));
+ const date=v2TodayDate||todayString(),anchor=new Date(date+'T12:00:00'),first=new Date(anchor);const weekStart=getSettings().customization.weekStart==='monday'?1:0;first.setDate(first.getDate()-(first.getDay()-weekStart+7)%7);
  const strip=document.querySelector('#v2-week-strip');strip.innerHTML='';for(let i=0;i<7;i++){const d=new Date(first);d.setDate(first.getDate()+i);const key=isoDate(d),b=document.createElement('button');b.type='button';b.className=key===date?'is-active':'';b.setAttribute('aria-pressed',key===date);b.innerHTML=`<span>${escapeHtml(d.toLocaleDateString(undefined,{weekday:'short'}))}</span><strong>${d.getDate()}</strong>`;b.addEventListener('click',()=>{v2TodayDate=key;renderV2Today()});strip.append(b)}
  document.querySelector('#v2-agenda-date').textContent=formatLongDate(date);
  const items=getItemsForDate(date),active=items.filter(i=>i.status!=='done'),completed=items.filter(i=>i.status==='done');
@@ -61,7 +84,7 @@ function renderV2Today(){
   .sort((a,b) => (a.sortKey || '23:59').localeCompare(b.sortKey || '23:59'));
  const up = document.querySelector('#v2-up-next'); up.replaceChildren();
  upcoming.slice(0, 3).forEach((item, index) => {
-  const row = document.createElement('button'); row.type = 'button'; row.className = 'v2-preview-item';
+  const row = document.createElement('button'); row.type = 'button'; row.className = 'v2-preview-item';applyItemColor(row,item.color);
   const countdown = v2TimeUntil(date, item.sortKey, now, item.endTime);
   const timing = ['homework', 'exam'].includes(item.kind) ? countdown.replace('Starts in ', 'Due in ').replace('Starting now', 'Due now') : countdown;
   row.innerHTML = `<span class="v2-item-type">${v2IsOngoing(item, date, now) ? 'Now' : index === 0 ? 'Next' : 'Then'} · ${escapeHtml(timing)}</span><strong>${escapeHtml(item.title)}</strong><span class="settings-note">${escapeHtml(item.meta || item.displayTime || 'Any time')}</span>`;
@@ -73,11 +96,11 @@ function renderV2Today(){
   more.textContent = `View ${upcoming.length - 3} more in your full day ↓`;
   more.addEventListener('click', () => document.querySelector('.v2-full-day').scrollIntoView({behavior:'smooth',block:'start'})); up.append(more);
  }
- const attention=document.querySelector('#v2-attention');attention.innerHTML='';const todo=getTodoItems().filter(i=>i.status!=='done').sort(compareByDateTime).slice(0,5);todo.forEach(item=>{const converted=getItemsForDate(item.date).find(x=>x.sourceId===item.id&&x.kind===item.kind);if(!converted)return;const row=document.createElement('div');v2AppendItem(row,{...converted,attentionDate:formatShortDate(item.date)},item.date);attention.append(row)});if(!todo.length)attention.innerHTML='<p class="empty-state">All caught up. Completed items are in To-Do.</p>';
+ const attention=document.querySelector('#v2-attention');attention.innerHTML='';const todo=getTodoItems().filter(i=>i.status!=='done').sort(compareByDateTime);todo.forEach(item=>{const converted=getItemsForDate(item.date).find(x=>x.sourceId===item.id&&x.kind===item.kind);if(!converted)return;const row=document.createElement('div');v2AppendItem(row,{...converted,priority:item.priority,overdueLabel:getTodoOverdueLabel(item,todayString()),attentionDate:formatShortDate(item.date)},item.date);attention.append(row)});if(!todo.length)attention.innerHTML='<p class="empty-state">All caught up. Completed items are in To-Do.</p>';
  const deadlines = v2UpcomingCoursework();
  const coming = document.querySelector('#v2-next-exam'); coming.replaceChildren();
  deadlines.slice(0, 3).forEach((item, index) => {
-  const row = document.createElement('button'); row.type = 'button'; row.className = 'v2-preview-item';
+  const row = document.createElement('button'); row.type = 'button'; row.className = 'v2-preview-item';applyItemColor(row,getStoredItemColor(item.kind==='homework'?'homework':'exams',item));
   row.innerHTML = `<span class="v2-item-type">${item.kind === 'homework' ? 'Homework' : 'Exam / quiz'}${index === 0 ? ' · Next due' : ''}</span><strong>${escapeHtml(item.title)}</strong><span class="settings-note">${item.course ? escapeHtml(item.course) + ' · ' : ''}${formatShortDate(item.date)}${item.time ? ' · ' + formatTime(item.time) : ''}</span>`;
   row.addEventListener('click', () => {
    const detail = getItemsForDate(item.date).find(candidate => candidate.sourceId === item.id && candidate.kind === item.kind);
@@ -85,6 +108,7 @@ function renderV2Today(){
   }); coming.append(row);
  });
  if (!deadlines.length) coming.innerHTML = '<p class="settings-note">No upcoming homework, quizzes, or exams.</p>';
+ requestAnimationFrame(balanceV2Attention);
  if (deadlines.length > 3) {
   const more = document.createElement('button'); more.type = 'button'; more.className = 'small-button'; more.textContent = 'All upcoming coursework ↗';
   more.addEventListener('click', () => setActiveTab('todo')); coming.append(more);

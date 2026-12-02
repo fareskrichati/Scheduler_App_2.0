@@ -71,7 +71,7 @@
    }
    section.append(steps);
    const links=document.createElement('div');links.className='connector-app-links';for(const [name,url]of [['Open ChatGPT','https://chatgpt.com/plugins'],['Open Claude','https://claude.ai/settings/connectors']]){const a=document.createElement('a');a.textContent=name;a.href=url;a.target='_blank';a.rel='noopener noreferrer';a.className='ghost-button';links.append(a);}section.append(links);
-   section.append(button('Refresh connections',()=>load()));status=document.createElement('p');status.setAttribute('role','status');section.append(status);list=document.createElement('div');section.append(list);const dropdown=document.createElement('details');dropdown.className='settings-accordion';const summary=document.createElement('summary');summary.textContent='Connected AI apps';dropdown.append(summary,section);dropdown.id='connected-ai-apps';const chatSettings=document.querySelector('#chat-settings');if(chatSettings)chatSettings.after(dropdown);else document.querySelector('#panel-settings')?.append(dropdown);refresh();
+   section.append(button('Refresh connections',()=>load()));status=document.createElement('p');status.setAttribute('role','status');section.append(status);list=document.createElement('div');section.append(list);const dropdown=document.createElement('details');dropdown.className='settings-accordion';const summary=document.createElement('summary');summary.textContent='Connected AI apps';dropdown.append(summary,section);dropdown.id='connected-ai-apps';const customization=document.querySelector('#app-customization');if(customization)customization.after(dropdown);else document.querySelector('#settings-form')?.append(dropdown);refresh();
    promo = document.querySelector('#connector-promo');
    const showSetup = (event) => {
      event.preventDefault();
@@ -88,7 +88,7 @@
      dismissedOwners.add(owner);
      try { localStorage.setItem(dismissalKey(owner), '1'); } catch {}
      updatePromo();
-     document.querySelector('#open-chatgpt')?.focus({ preventScroll: true });
+     document.querySelector('#open-settings')?.focus({ preventScroll: true });
    });
    updatePromo();
  });

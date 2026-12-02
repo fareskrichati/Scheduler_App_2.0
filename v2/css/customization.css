@@ -13,7 +13,7 @@
 .customization-controls select { width: 100%; }
 .customization-presets { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 8px; }
 .customization-preset { border: 1px solid var(--line); padding: 12px; border-radius: 12px; text-align: left; background: var(--surface-strong); color: var(--ink); font-size: .85rem; }
-.customization-preset[aria-pressed="true"] { border-color: var(--accent-deep); outline: 2px solid var(--accent-soft); background: var(--accent-soft); }
+.customization-preset[aria-pressed="true"] { border-color: var(--accent-deep); outline: 2px solid var(--accent-deep); outline-offset: 1px; background: var(--accent-soft); }
 .customization-toggle { display: flex; align-items: center; gap: 10px; margin: 14px 0; }
 .customization-panel input[type="checkbox"] { width: 18px; height: 18px; flex: 0 0 18px; accent-color: var(--accent-deep); }
 .customization-panel input[type="color"] { width: 100%; height: 42px; padding: 3px; }
@@ -25,9 +25,12 @@
 .customization-card-row button:disabled { opacity: .35; cursor: default; }
 #customization-status:empty { display: none; }
 
-:root[data-font="system"] body { font-family: 'Avenir Next', 'Segoe UI', sans-serif; }
-:root[data-font="rounded"] body { font-family: ui-rounded, 'Arial Rounded MT Bold', 'Trebuchet MS', sans-serif; }
+:root { --app-font: ui-rounded, 'SF Pro Rounded', 'Avenir Next', 'Segoe UI', sans-serif; }
+:root[data-font="system"] body { font-family: var(--app-font); }
+:root[data-font="rounded"] body { font-family: var(--app-font); }
+:root[data-font] body { font-synthesis: none; }
 :root[data-font="serif"] body { font-family: Georgia, 'Times New Roman', serif; }
+:root[data-font] :is(h1, h2, h3, h4) { font-family: inherit; }
 :root[data-font] input, :root[data-font] select, :root[data-font] textarea, :root[data-font] button { font-family: inherit; }
 :root[data-text-size] input:not([type="checkbox"]):not([type="color"]),
 :root[data-text-size] select, :root[data-text-size] textarea { font-size: max(16px, 1rem); }
@@ -118,3 +121,13 @@ body.mobile-preview .customization-presets { grid-template-columns: repeat(2, mi
   color: #161616;
 }
 :root[data-mode] .day-card :is(.item-meta, .item-notes) { color: #586174; }
+
+/* Keep uploaded wallpaper above the body paint and behind planner content. */
+:root[data-theme][data-background="photo"] body{isolation:isolate}
+#custom-photo-controls{padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--surface-strong)}
+#custom-photo{width:100%;max-width:100%}
+#custom-photo-preview{display:block;width:100%;max-width:360px;height:140px;object-fit:cover;border-radius:9px;margin-top:12px}
+#custom-photo-remove:disabled{opacity:.5;cursor:default}
+
+.customization-photo-tile{display:flex;align-items:center;gap:10px}
+.customization-photo-tile img{width:48px;height:40px;object-fit:cover;border-radius:6px;flex-shrink:0}
